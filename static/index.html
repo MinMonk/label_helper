@@ -1,0 +1,730 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>条码查询</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --bg: #0d1117;
+        --panel: #ffffff;
+        --ink: #111827;
+        --muted: #667085;
+        --line: #d0d5dd;
+        --accent: #0f766e;
+        --accent-strong: #115e59;
+        --error: #b42318;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        height: 100svh;
+        overflow: hidden;
+        background: var(--bg);
+        color: var(--panel);
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      }
+
+      .app {
+        height: 100svh;
+        overflow: hidden;
+        display: grid;
+        grid-template-rows: auto minmax(230px, 1fr) auto;
+      }
+
+      header {
+        padding: max(8px, env(safe-area-inset-top)) 12px 6px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+
+      h1 {
+        margin: 0;
+        font-size: 18px;
+        font-weight: 700;
+        letter-spacing: 0;
+      }
+
+      .status {
+        min-width: 88px;
+        text-align: right;
+        color: #cbd5e1;
+        font-size: 13px;
+      }
+
+      .scanner {
+        position: relative;
+        padding: 0 10px 8px;
+        min-height: 0;
+      }
+
+      #reader {
+        width: 100%;
+        height: 100%;
+        min-height: 230px;
+        overflow: hidden;
+        background: #05070a;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        border-radius: 8px;
+      }
+
+      #reader video {
+        width: 100%;
+        height: 100%;
+        min-height: 230px;
+        object-fit: contain;
+      }
+
+      .scan-line {
+        position: absolute;
+        left: 18px;
+        right: 18px;
+        top: 44%;
+        height: 2px;
+        background: #14b8a6;
+        box-shadow: 0 0 12px #14b8a6;
+        pointer-events: none;
+      }
+
+      .scan-guide {
+        position: absolute;
+        left: 18px;
+        right: 18px;
+        top: 28%;
+        height: 34%;
+        border: 2px solid rgba(20, 184, 166, 0.92);
+        border-radius: 8px;
+        pointer-events: none;
+      }
+
+      .result {
+        background: var(--panel);
+        color: var(--ink);
+        padding: 8px 12px max(10px, env(safe-area-inset-bottom));
+        border-top: 1px solid rgba(255, 255, 255, 0.12);
+      }
+
+      .label {
+        min-height: 40px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        font-size: clamp(26px, 8vw, 44px);
+        font-weight: 800;
+        line-height: 1.08;
+        color: var(--accent-strong);
+      }
+
+      .label.error {
+        color: var(--error);
+        font-size: clamp(20px, 6vw, 34px);
+      }
+
+      .meta {
+        margin-top: 4px;
+        min-height: 18px;
+        color: var(--muted);
+        font-size: 12px;
+        text-align: center;
+        overflow-wrap: anywhere;
+      }
+
+      .manual {
+        margin-top: 8px;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto auto;
+        gap: 8px;
+      }
+
+      input {
+        width: 100%;
+        min-height: 40px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 0 12px;
+        font-size: 15px;
+      }
+
+      button {
+        min-height: 40px;
+        border: 0;
+        border-radius: 8px;
+        padding: 0 12px;
+        background: var(--accent);
+        color: #fff;
+        font-size: 15px;
+        font-weight: 700;
+      }
+
+      button.secondary {
+        background: #344054;
+      }
+
+      button:active {
+        transform: translateY(1px);
+      }
+
+      .modal-backdrop {
+        position: fixed;
+        inset: 0;
+        z-index: 20;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 18px;
+        background: rgba(2, 6, 23, 0.72);
+        backdrop-filter: blur(6px);
+      }
+
+      .modal-backdrop[hidden] {
+        display: none;
+      }
+
+      .modal-card {
+        width: min(100%, 420px);
+        border-radius: 14px;
+        background: #fff;
+        color: var(--ink);
+        box-shadow: 0 24px 80px rgba(0, 0, 0, 0.35);
+        padding: 20px;
+      }
+
+      .modal-kicker {
+        color: var(--accent-strong);
+        font-size: 14px;
+        font-weight: 800;
+      }
+
+      .modal-title {
+        margin: 4px 0 16px;
+        color: var(--accent-strong);
+        font-size: 34px;
+        line-height: 1.1;
+      }
+
+      .modal-card.error .modal-kicker,
+      .modal-card.error .modal-title {
+        color: var(--error);
+      }
+
+      .modal-row {
+        padding: 12px 0;
+        border-top: 1px solid #eaecf0;
+      }
+
+      .modal-row span {
+        display: block;
+        margin-bottom: 5px;
+        color: var(--muted);
+        font-size: 14px;
+        font-weight: 700;
+      }
+
+      .modal-row strong {
+        display: block;
+        overflow-wrap: anywhere;
+        color: var(--ink);
+        font-size: 22px;
+        line-height: 1.2;
+      }
+
+      .modal-row.warehouse strong {
+        color: var(--accent-strong);
+        font-size: 34px;
+      }
+
+      .modal-row.product strong {
+        color: var(--accent-strong);
+        font-size: 32px;
+      }
+
+      .modal-card.error .modal-row.product strong {
+        color: var(--error);
+        font-size: 24px;
+      }
+
+      .modal-next {
+        width: 100%;
+        min-height: 52px;
+        margin-top: 16px;
+        font-size: 20px;
+      }
+
+      @media (min-width: 720px) {
+        .app {
+          max-width: 680px;
+          margin: 0 auto;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="app">
+      <header>
+        <h1>条码查询</h1>
+        <div id="status" class="status">启动中</div>
+      </header>
+
+      <section class="scanner" aria-label="scanner">
+        <div id="reader">
+          <video id="video" autoplay muted playsinline></video>
+        </div>
+        <div class="scan-guide"></div>
+        <div class="scan-line"></div>
+      </section>
+
+      <section class="result">
+        <div id="label" class="label">等待扫码</div>
+        <div id="meta" class="meta"></div>
+        <form id="manualForm" class="manual">
+          <input id="manualCode" autocomplete="off" placeholder="FBA19FT9Z3XRU000043" />
+          <button type="submit">查询</button>
+          <button id="nextButton" class="secondary" type="button">下一个</button>
+        </form>
+      </section>
+    </main>
+
+    <div id="modalBackdrop" class="modal-backdrop" hidden>
+      <section id="resultModal" class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+        <div id="modalKicker" class="modal-kicker">匹配结果</div>
+        <h2 id="modalTitle" class="modal-title">请确认</h2>
+        <div class="modal-row warehouse">
+          <span>仓库</span>
+          <strong id="modalWarehouse">-</strong>
+        </div>
+        <div class="modal-row">
+          <span>箱号</span>
+          <strong id="modalCode">-</strong>
+        </div>
+        <div class="modal-row product">
+          <span>产品</span>
+          <strong id="modalProduct">-</strong>
+        </div>
+        <button id="modalNextButton" class="modal-next" type="button">下一个</button>
+      </section>
+    </div>
+
+    <script src="https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js"></script>
+    <script>
+      const statusEl = document.getElementById("status");
+      const labelEl = document.getElementById("label");
+      const metaEl = document.getElementById("meta");
+      const manualForm = document.getElementById("manualForm");
+      const manualCode = document.getElementById("manualCode");
+      const nextButton = document.getElementById("nextButton");
+      const videoEl = document.getElementById("video");
+      const modalBackdrop = document.getElementById("modalBackdrop");
+      const resultModal = document.getElementById("resultModal");
+      const modalKicker = document.getElementById("modalKicker");
+      const modalTitle = document.getElementById("modalTitle");
+      const modalWarehouse = document.getElementById("modalWarehouse");
+      const modalCode = document.getElementById("modalCode");
+      const modalProduct = document.getElementById("modalProduct");
+      const modalNextButton = document.getElementById("modalNextButton");
+      let lastCode = "";
+      let lastScanAt = 0;
+      let isLookingUp = false;
+      let scanPaused = false;
+      let rotateScanTimer = null;
+
+      function setStatus(text) {
+        statusEl.textContent = text;
+      }
+
+      function showResult(payload) {
+        resultModal.classList.toggle("error", !payload.ok);
+        modalKicker.textContent = payload.ok ? "匹配结果" : "请核对";
+        modalTitle.textContent = payload.ok ? "请确认产品" : "未匹配";
+        const warehouse = payload.warehouse || payload.warehouse_name || payload.warehouseName || "-";
+        modalWarehouse.textContent = payload.ok ? warehouse : "-";
+        modalCode.textContent = payload.code || manualCode.value || "-";
+        modalProduct.textContent = payload.ok ? payload.label : payload.message || "查询失败";
+        modalBackdrop.hidden = false;
+
+        labelEl.classList.toggle("error", !payload.ok);
+        labelEl.textContent = payload.ok ? "已识别，请确认弹窗" : "未匹配，请确认弹窗";
+        metaEl.textContent = "点击弹窗中的“下一个”继续扫描";
+        if (navigator.vibrate) {
+          navigator.vibrate(payload.ok ? 70 : [60, 40, 60]);
+        }
+      }
+
+      async function lookup(code) {
+        const normalized = String(code || "").trim().toUpperCase();
+        if (!normalized || isLookingUp) return;
+        manualCode.value = normalized;
+        const now = Date.now();
+        if (normalized === lastCode && now - lastScanAt < 2200) return;
+
+        lastCode = normalized;
+        lastScanAt = now;
+        isLookingUp = true;
+        scanPaused = true;
+        setStatus("查询中");
+
+        try {
+          const response = await fetch(`/api/lookup?code=${encodeURIComponent(normalized)}`);
+          const payload = await response.json();
+          showResult(payload);
+          setStatus(payload.ok ? "已命中" : "未命中");
+        } catch (error) {
+          showResult({ ok: false, message: "网络异常", code: normalized });
+          setStatus("异常");
+        } finally {
+          window.setTimeout(() => {
+            isLookingUp = false;
+            setStatus("已暂停");
+          }, 650);
+        }
+      }
+
+      function prepareNextScan() {
+        scanPaused = false;
+        isLookingUp = false;
+        lastCode = "";
+        lastScanAt = 0;
+        manualCode.value = "";
+        labelEl.classList.remove("error");
+        labelEl.textContent = "等待扫码";
+        metaEl.textContent = videoEl.videoWidth ? `视频 ${videoEl.videoWidth}×${videoEl.videoHeight}` : "";
+        modalBackdrop.hidden = true;
+        setStatus("扫描中");
+      }
+
+      function buildCode128Reader() {
+        if (!window.ZXing) return null;
+
+        const hints = new Map();
+        hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS, [ZXing.BarcodeFormat.CODE_128]);
+        hints.set(ZXing.DecodeHintType.TRY_HARDER, true);
+        return new ZXing.BrowserMultiFormatReader(hints, 150);
+      }
+
+      function decodeCanvas(codeReader, canvas) {
+        if (typeof codeReader.decodeFromCanvas === "function") {
+          return codeReader.decodeFromCanvas(canvas);
+        }
+
+        if (
+          ZXing.HTMLCanvasElementLuminanceSource &&
+          ZXing.HybridBinarizer &&
+          ZXing.BinaryBitmap &&
+          ZXing.MultiFormatReader
+        ) {
+          const hints = new Map();
+          hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS, [ZXing.BarcodeFormat.CODE_128]);
+          hints.set(ZXing.DecodeHintType.TRY_HARDER, true);
+          const source = new ZXing.HTMLCanvasElementLuminanceSource(canvas);
+          const bitmap = new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(source));
+          const reader = new ZXing.MultiFormatReader();
+          reader.setHints(hints);
+          try {
+            return reader.decodeWithState ? reader.decodeWithState(bitmap) : reader.decode(bitmap, hints);
+          } finally {
+            reader.reset?.();
+          }
+        }
+
+        return null;
+      }
+
+      const code128Patterns = [
+        "212222", "222122", "222221", "121223", "121322", "131222", "122213", "122312", "132212", "221213",
+        "221312", "231212", "112232", "122132", "122231", "113222", "123122", "123221", "223211", "221132",
+        "221231", "213212", "223112", "312131", "311222", "321122", "321221", "312212", "322112", "322211",
+        "212123", "212321", "232121", "111323", "131123", "131321", "112313", "132113", "132311", "211313",
+        "231113", "231311", "112133", "112331", "132131", "113123", "113321", "133121", "313121", "211331",
+        "231131", "213113", "213311", "213131", "311123", "311321", "331121", "312113", "312311", "332111",
+        "314111", "221411", "431111", "111224", "111422", "121124", "121421", "141122", "141221", "112214",
+        "112412", "122114", "122411", "142112", "142211", "241211", "221114", "413111", "241112", "134111",
+        "111242", "121142", "121241", "114212", "124112", "124211", "411212", "421112", "421211", "212141",
+        "214121", "412121", "111143", "111341", "131141", "114113", "114311", "411113", "411311", "113141",
+        "114131", "311141", "411131", "211412", "211214", "211232", "2331112",
+      ];
+
+      function bestCode128Pattern(group, expectedLength) {
+        let best = null;
+        for (let value = 0; value < code128Patterns.length; value += 1) {
+          const pattern = code128Patterns[value];
+          if (pattern.length !== expectedLength) continue;
+
+          const target = [...pattern].map(Number);
+          const groupTotal = group.reduce((sum, item) => sum + item, 0);
+          const targetTotal = target.reduce((sum, item) => sum + item, 0);
+          const scale = groupTotal / targetTotal;
+          let error = 0;
+          for (let i = 0; i < expectedLength; i += 1) {
+            const delta = group[i] - target[i] * scale;
+            error += delta * delta;
+          }
+
+          if (!best || error < best.error) {
+            best = { error, value };
+          }
+        }
+        return best;
+      }
+
+      function checksumCode128(values) {
+        let total = values[0];
+        for (let i = 1; i < values.length - 2; i += 1) {
+          total += i * values[i];
+        }
+        return total % 103 === values[values.length - 2];
+      }
+
+      function decodeCode128Values(values) {
+        let mode = values[0] === 105 ? "C" : values[0] === 103 ? "A" : "B";
+        let text = "";
+
+        for (let i = 1; i < values.length - 2; i += 1) {
+          const value = values[i];
+          if (mode === "B") {
+            if (value >= 0 && value <= 95) text += String.fromCharCode(value + 32);
+            else if (value === 99) mode = "C";
+            else if (value === 101) mode = "A";
+          } else if (mode === "C") {
+            if (value >= 0 && value <= 99) text += String(value).padStart(2, "0");
+            else if (value === 100) mode = "B";
+            else if (value === 101) mode = "A";
+          } else if (mode === "A") {
+            if (value >= 0 && value <= 95) text += String.fromCharCode(value + 32);
+            else if (value === 100) mode = "B";
+            else if (value === 99) mode = "C";
+          }
+        }
+
+        return text;
+      }
+
+      function decodeCode128Runs(runs) {
+        if (runs.length < 25 || (runs.length - 7) % 6 !== 0) return null;
+        const normalSymbolCount = (runs.length - 7) / 6;
+        const values = [];
+
+        for (let i = 0; i < normalSymbolCount; i += 1) {
+          const group = runs.slice(i * 6, i * 6 + 6);
+          const best = bestCode128Pattern(group, 6);
+          if (!best) return null;
+          values.push(best.value);
+        }
+
+        const stopBest = bestCode128Pattern(runs.slice(normalSymbolCount * 6, normalSymbolCount * 6 + 7), 7);
+        if (!stopBest) return null;
+        values.push(stopBest.value);
+
+        if (![103, 104, 105].includes(values[0]) || values[values.length - 1] !== 106) return null;
+        if (!checksumCode128(values)) return null;
+
+        const text = decodeCode128Values(values);
+        return /^FBA[A-Z0-9]+U\d{6}$/.test(text) ? text : null;
+      }
+
+      function runsFromImageRow(imageData, y, fromX, toX) {
+        const { data, width } = imageData;
+        let min = 255;
+        let max = 0;
+        const luminance = [];
+
+        for (let x = fromX; x < toX; x += 1) {
+          const offset = (y * width + x) * 4;
+          const value = Math.round((data[offset] + data[offset + 1] + data[offset + 2]) / 3);
+          luminance.push(value);
+          if (value < min) min = value;
+          if (value > max) max = value;
+        }
+
+        if (max - min < 70) return null;
+        const threshold = min + (max - min) * 0.55;
+        const black = luminance.map((value) => value < threshold);
+        const first = black.findIndex(Boolean);
+        const last = black.length - 1 - [...black].reverse().findIndex(Boolean);
+        if (first < 0 || last - first < 120) return null;
+
+        const runs = [];
+        let current = black[first];
+        let count = 0;
+        for (let i = first; i <= last; i += 1) {
+          if (black[i] === current) {
+            count += 1;
+          } else {
+            runs.push(count);
+            current = black[i];
+            count = 1;
+          }
+        }
+        runs.push(count);
+
+        return runs.length > 40 && runs.length < 180 && black[first] ? runs : null;
+      }
+
+      function decodeCode128FromFrame(canvas) {
+        const context = canvas.getContext("2d", { willReadFrequently: true });
+        const width = canvas.width;
+        const height = canvas.height;
+        if (!width || !height) return null;
+
+        const imageData = context.getImageData(0, 0, width, height);
+        const fromX = Math.floor(width * 0.03);
+        const toX = Math.floor(width * 0.97);
+        const startY = Math.floor(height * 0.18);
+        const endY = Math.floor(height * 0.82);
+        const step = Math.max(4, Math.floor((endY - startY) / 18));
+
+        for (let y = startY; y <= endY; y += step) {
+          const runs = runsFromImageRow(imageData, y, fromX, toX);
+          if (!runs) continue;
+          const text = decodeCode128Runs(runs);
+          if (text) return text;
+        }
+
+        return null;
+      }
+
+      function drawVideoFrame(sourceVideo, canvas, direction) {
+        const sourceWidth = sourceVideo.videoWidth;
+        const sourceHeight = sourceVideo.videoHeight;
+        if (!sourceWidth || !sourceHeight) return false;
+
+        if (direction === 0) {
+          canvas.width = sourceWidth;
+          canvas.height = sourceHeight;
+        } else {
+          canvas.width = sourceHeight;
+          canvas.height = sourceWidth;
+        }
+        const context = canvas.getContext("2d", { willReadFrequently: true });
+        context.save();
+        context.clearRect(0, 0, canvas.width, canvas.height);
+        if (direction === 0) {
+          context.drawImage(sourceVideo, 0, 0, sourceWidth, sourceHeight);
+        } else if (direction > 0) {
+          context.translate(canvas.width, 0);
+          context.rotate(Math.PI / 2);
+          context.drawImage(sourceVideo, 0, 0, sourceWidth, sourceHeight);
+        } else {
+          context.translate(0, canvas.height);
+          context.rotate(-Math.PI / 2);
+          context.drawImage(sourceVideo, 0, 0, sourceWidth, sourceHeight);
+        }
+        context.restore();
+        return true;
+      }
+
+      function startRotatedCode128Scan(codeReader) {
+        if (rotateScanTimer) return;
+
+        const rotatedRight = document.createElement("canvas");
+        const rotatedLeft = document.createElement("canvas");
+        const original = document.createElement("canvas");
+        let tick = 0;
+        const canvases = [
+          { canvas: original, direction: 0 },
+          { canvas: rotatedRight, direction: 1 },
+          { canvas: rotatedLeft, direction: -1 },
+        ];
+
+        rotateScanTimer = window.setInterval(() => {
+          if (scanPaused || isLookingUp || videoEl.readyState < 2) return;
+
+          const { canvas, direction } = canvases[tick++ % canvases.length];
+          if (!drawVideoFrame(videoEl, canvas, direction)) return;
+
+          try {
+            const customText = decodeCode128FromFrame(canvas);
+            if (customText) {
+              lookup(customText);
+              return;
+            }
+
+            const zxingResult = decodeCanvas(codeReader, canvas);
+            if (zxingResult) {
+              lookup(zxingResult.getText ? zxingResult.getText() : zxingResult.text);
+            }
+          } catch (error) {
+            if (!(error instanceof ZXing.NotFoundException)) {
+              metaEl.textContent = error.message || String(error);
+            }
+          }
+        }, 180);
+      }
+
+      async function startScanner() {
+        const codeReader = buildCode128Reader();
+        if (!codeReader) {
+          setStatus("手动查询");
+          labelEl.textContent = "ZXing 未加载";
+          labelEl.classList.add("error");
+          return;
+        }
+
+        const constraints = {
+          audio: false,
+          video: {
+            facingMode: { ideal: "environment" },
+            width: { ideal: 1080 },
+            height: { ideal: 1920 },
+            aspectRatio: { ideal: 0.5625 },
+            focusMode: "continuous",
+            advanced: [{ focusMode: "continuous" }],
+          },
+        };
+
+        const onDecode = (result, error) => {
+          if (scanPaused || isLookingUp) return;
+          if (result) {
+            lookup(result.getText ? result.getText() : result.text);
+            return;
+          }
+          if (error && !(error instanceof ZXing.NotFoundException)) {
+            metaEl.textContent = error.message || String(error);
+          }
+        };
+
+        try {
+          setStatus("CODE 128");
+          videoEl.addEventListener("loadedmetadata", () => {
+            metaEl.textContent = `视频 ${videoEl.videoWidth}×${videoEl.videoHeight}`;
+          }, { once: true });
+
+          if (codeReader.decodeFromConstraints) {
+            await codeReader.decodeFromConstraints(constraints, videoEl, onDecode);
+          } else if (codeReader.decodeFromVideoDevice) {
+            await codeReader.decodeFromVideoDevice(undefined, videoEl, onDecode);
+          } else if (codeReader.decodeFromInputVideoDeviceContinuously) {
+            codeReader.decodeFromInputVideoDeviceContinuously(undefined, videoEl, onDecode);
+          } else {
+            throw new Error("当前 ZXing 版本缺少摄像头解码方法");
+          }
+
+          startRotatedCode128Scan(codeReader);
+          setStatus("扫描中");
+        } catch (error) {
+          setStatus("手动查询");
+          labelEl.textContent = "摄像头未开启";
+          labelEl.classList.add("error");
+          metaEl.textContent = error.message || String(error);
+        }
+      }
+
+      manualForm.addEventListener("submit", (event) => {
+        event.preventDefault();
+        lookup(manualCode.value);
+        manualCode.blur();
+      });
+
+      nextButton.addEventListener("click", prepareNextScan);
+      modalNextButton.addEventListener("click", prepareNextScan);
+
+      window.addEventListener("load", startScanner);
+    </script>
+  </body>
+</html>
